@@ -1,1 +1,61 @@
+name: Build Powder Toy WASM
 
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Meson and Ninja
+        run: sudo apt-get update && sudo apt-get install -y meson ninja-build
+
+      - name: Setup Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: latest
+
+      - name: Create Emscripten cross-file
+        run: |
+          cat << 'EOF' > emscripten.ini
+          [binaries]
+          c = 'emcc'
+          cpp = 'em++'
+          ar = 'emar'
+          strip = 'emstrip'
+
+          [host_machine]
+          system = 'emscripten'
+          cpu_family = 'wasm32'
+          cpu = 'wasm32'
+          endian = 'little'
+
+          [built-in options]
+          c_args = ['-sUSE_SDL=2', '-sUSE_ZLIB=1', '-sUSE_BZIP2=1', '-sUSE_LIBPNG=1']
+          cpp_args = ['-sUSE_SDL=2', '-sUSE_ZLIB=1', '-sUSE_BZIP2=1', '-sUSE_LIBPNG=1']
+          c_link_args = ['-sUSE_SDL=2', '-sUSE_ZLIB=1', '-sUSE_BZIP2=1', '-sUSE_LIBPNG=1', '-sALLOW_MEMORY_GROWTH=1', '-sSINGLE_FILE=1']
+          cpp_link_args = ['-sUSE_SDL=2', '-sUSE_ZLIB=1', '-sUSE_BZIP2=1', '-sUSE_LIBPNG=1', '-sALLOW_MEMORY_GROWTH=1', '-sSINGLE_FILE=1']
+          EOF
+
+      - name: Configure and compile with Meson
+        run: |
+          meson setup build-wasm --cross-file emscripten.ini \
+            -Dbuildtype=release \
+            -Dlua=none \
+            -Dhttp=false \
+            -Dinstall_check=false
+          ninja -C build-wasm
+
+      - name: Split output into 400KB chunks for Google Apps Script
+        run: |
+          mkdir -p apps-script-chunks
+          split -b 400k build-wasm/powder.js apps-script-chunks/part_
+
+      - name: Upload compiled chunks
+        uses: actions/upload-artifact@v4
+        with:
+          name: powder-toy-apps-script
+          path: apps-script-chunks/
